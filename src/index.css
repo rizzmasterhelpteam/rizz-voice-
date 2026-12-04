@@ -1,0 +1,241 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    color-scheme: dark;
+    --bg-canvas: #111113;
+    --bg-surface: #1B1B1F;
+    --bg-surface-elevated: #232329;
+    --border-subtle: #2C2C33;
+    --text-primary: #F5F5F5;
+    --text-secondary: #A1A1AA;
+    --accent-red: #E53935;
+    --accent-red-hover: #F04540;
+    --accent-burgundy: #5A1118;
+  }
+
+  html,
+  body,
+  #root {
+    min-height: 100%;
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    font-family: 'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    letter-spacing: 0.005em;
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+}
+
+/* Safe area helpers for Android & mobile viewports */
+.pb-safe {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+
+.pt-safe {
+  padding-top: max(0.75rem, env(safe-area-inset-top));
+}
+
+/* Coach breathing & physical movement actions (strictly compositor-only transform/opacity) */
+@keyframes coach-breathe {
+  0%, 100% {
+    transform: translate3d(0, 0px, 0) rotate(0deg) scale(1);
+  }
+  50% {
+    transform: translate3d(0, -3.5px, 0) rotate(0.45deg) scale(1.014);
+  }
+}
+
+@keyframes coach-listen {
+  0%, 100% {
+    transform: translate3d(0, 0px, 0) rotate(-1.2deg) scale(1.015);
+  }
+  50% {
+    transform: translate3d(0, -2px, 0) rotate(0.8deg) scale(1.022);
+  }
+}
+
+@keyframes coach-lean {
+  0% {
+    transform: translate3d(-4px, 3px, 0) rotate(-2deg) scale(0.99);
+  }
+  30% {
+    transform: translate3d(4px, -3px, 0) rotate(1.6deg) scale(1.032);
+  }
+  68% {
+    transform: translate3d(2px, -1.5px, 0) rotate(0.8deg) scale(1.022);
+  }
+  100% {
+    transform: translate3d(4px, -3px, 0) rotate(1.6deg) scale(1.032);
+  }
+}
+
+@keyframes coach-think {
+  0%, 100% {
+    transform: translate3d(0, 0px, 0) rotate(-1.8deg);
+  }
+  50% {
+    transform: translate3d(2px, -3.5px, 0) rotate(1.4deg) scale(1.012);
+  }
+}
+
+@keyframes coach-point {
+  0% {
+    transform: translate3d(-5px, 5px, 0) rotate(-2.2deg) scale(0.97);
+  }
+  28% {
+    transform: translate3d(3px, -5px, 0) rotate(1.8deg) scale(1.045);
+  }
+  55% {
+    transform: translate3d(1px, -2px, 0) rotate(0.6deg) scale(1.025);
+  }
+  78% {
+    transform: translate3d(2.5px, -4px, 0) rotate(1.2deg) scale(1.035);
+  }
+  100% {
+    transform: translate3d(0, -1px, 0) rotate(0.3deg) scale(1.012);
+  }
+}
+
+@keyframes coach-approve {
+  0% {
+    transform: translate3d(0, 4px, 0) rotate(-1deg) scale(0.98);
+  }
+  25% {
+    transform: translate3d(0, -5px, 0) rotate(1.4deg) scale(1.032);
+  }
+  48% {
+    transform: translate3d(0, 1px, 0) rotate(-0.4deg) scale(1.008);
+  }
+  72% {
+    transform: translate3d(0, -4px, 0) rotate(1.1deg) scale(1.028);
+  }
+  100% {
+    transform: translate3d(0, 0px, 0) rotate(0deg) scale(1.01);
+  }
+}
+
+@keyframes coach-holdup {
+  0% {
+    transform: translate3d(0, 4px, 0) rotate(1.6deg) scale(0.985);
+  }
+  30% {
+    transform: translate3d(-3px, -3px, 0) rotate(-2.2deg) scale(1.025);
+  }
+  65% {
+    transform: translate3d(-1.5px, -1.5px, 0) rotate(-1.2deg) scale(1.015);
+  }
+  100% {
+    transform: translate3d(0, 0px, 0) rotate(-0.5deg) scale(1.008);
+  }
+}
+
+@keyframes coach-shrug {
+  0% {
+    transform: translate3d(0, 4px, 0) rotate(0deg) scale(0.98);
+  }
+  26% {
+    transform: translate3d(0, -6.5px, 0) rotate(-2.4deg) scale(1.03);
+  }
+  58% {
+    transform: translate3d(2px, -4.5px, 0) rotate(2.1deg) scale(1.024);
+  }
+  84% {
+    transform: translate3d(-1px, -2px, 0) rotate(-0.8deg) scale(1.012);
+  }
+  100% {
+    transform: translate3d(0, 0px, 0) rotate(0deg) scale(1.005);
+  }
+}
+
+@keyframes coach-celebrate {
+  0% {
+    transform: translate3d(-4px, 6px, 0) rotate(-2.5deg) scale(0.96);
+  }
+  30% {
+    transform: translate3d(4px, -7px, 0) rotate(2deg) scale(1.06);
+  }
+  56% {
+    transform: translate3d(1px, -2px, 0) rotate(-0.6deg) scale(1.02);
+  }
+  78% {
+    transform: translate3d(2px, -4.5px, 0) rotate(1.2deg) scale(1.038);
+  }
+  100% {
+    transform: translate3d(0, -1px, 0) rotate(0deg) scale(1.015);
+  }
+}
+
+@keyframes coach-pulse-wave {
+  0%, 100% {
+    transform: scaleY(0.28);
+    opacity: 0.55;
+  }
+  50% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+.coach-anim-breathe {
+  animation: coach-breathe 3.8s ease-in-out infinite;
+  will-change: transform;
+}
+
+.coach-anim-listen {
+  animation: coach-listen 2.6s ease-in-out infinite;
+  will-change: transform;
+}
+
+.coach-anim-lean {
+  animation: coach-lean 2.4s cubic-bezier(0.22, 1, 0.36, 1) infinite alternate;
+  will-change: transform;
+}
+
+.coach-anim-think {
+  animation: coach-think 2.4s ease-in-out infinite;
+  will-change: transform;
+}
+
+.coach-anim-point {
+  animation: coach-point 1.45s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform;
+}
+
+.coach-anim-approve {
+  animation: coach-approve 1.4s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform;
+}
+
+.coach-anim-holdup {
+  animation: coach-holdup 1.35s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform;
+}
+
+.coach-anim-shrug {
+  animation: coach-shrug 1.5s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform;
+}
+
+.coach-anim-celebrate {
+  animation: coach-celebrate 1.55s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .coach-anim-breathe,
+  .coach-anim-listen,
+  .coach-anim-lean,
+  .coach-anim-think,
+  .coach-anim-point,
+  .coach-anim-approve,
+  .coach-anim-holdup,
+  .coach-anim-shrug,
+  .coach-anim-celebrate {
+    animation: none !important;
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Rizz Voice",
+  "description": "An Android-first AI voice coaching app helping adults practice conversation, confidence, boundaries, and dating communication with an expressive animated coach.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
