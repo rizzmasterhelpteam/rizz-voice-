@@ -11,7 +11,7 @@ import type {
   PracticeScenarioId,
   UserProfile,
   SavedSession,
-} from '../src/types';
+} from '../src/types.js';
 import {
   ANDROID_APP_ID,
   DAILY_PAID_TURN_LIMIT,
@@ -20,8 +20,8 @@ import {
   ONBOARDING_FRICTIONS,
   ONBOARDING_GOALS,
   PRACTICE_SCENARIOS,
-} from '../src/lib/policy';
-import { isUuid, testerExpiry, testerUsage, TESTER_DAILY_LIMIT, type ProfilePatch, type VoiceStore } from './supabase-store';
+} from '../src/lib/policy.js';
+import { isUuid, testerExpiry, testerUsage, TESTER_DAILY_LIMIT, type ProfilePatch, type VoiceStore } from './supabase-store.js';
 import {
   generateCoachReply,
   hasGeminiKey,
@@ -31,7 +31,7 @@ import {
   generateSessionRecap,
   synthesizeCoachSpeech,
   transcribeAudioClip,
-} from './gemini';
+} from './gemini.js';
 
 export interface HandlerOptions {
   store?: VoiceStore;

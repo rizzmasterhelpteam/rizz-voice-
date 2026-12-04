@@ -1,6 +1,6 @@
 import express, { type ErrorRequestHandler } from 'express';
-import { createApiRouter, type HandlerOptions } from './handler';
-import { createSupabaseStore } from './supabase-store';
+import { createApiRouter, type HandlerOptions } from './handler.js';
+import { createSupabaseStore } from './supabase-store.js';
 
 export function createApiApp(options: HandlerOptions = { store: createSupabaseStore() }) {
   const app = express();

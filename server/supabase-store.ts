@@ -1,6 +1,6 @@
 import { createClient, type SupabaseClient, type User } from '@supabase/supabase-js';
-import type { SavedSession, UserPreferences, UserProfile } from '../src/types';
-import { getUtcDateKey, INTENSITY_TO_LEGACY, normalizeIntensity } from '../src/lib/policy';
+import type { SavedSession, UserPreferences, UserProfile } from '../src/types.js';
+import { getUtcDateKey, INTENSITY_TO_LEGACY, normalizeIntensity } from '../src/lib/policy.js';
 
 export const TESTER_DAILY_LIMIT = 30;
 export const isUuid = (value: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);

@@ -8,12 +8,12 @@ import type {
   PracticeFeedback,
   PracticeScenarioId,
   SessionRecap,
-} from '../src/types';
+} from '../src/types.js';
 import {
   getCoachSystemInstruction,
   getScenarioById,
   validateExpressionTag,
-} from '../src/lib/policy';
+} from '../src/lib/policy.js';
 
 function parseModelJson<T>(raw: string | undefined): Partial<T> {
   const cleaned = (raw ?? '')
