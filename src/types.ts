@@ -128,6 +128,11 @@ export interface UserProfile {
   createdAt: string;
 }
 
+export interface UserNotes {
+  note: string;
+  updatedAt: string | null;
+}
+
 export interface ConversationTurn {
   id: string;
   role: 'user' | 'coach' | 'roleplay';

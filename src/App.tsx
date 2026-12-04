@@ -18,6 +18,7 @@ import { canUseAi } from './lib/policy';
 import {
   clearCachedSessionSnapshot,
   clearCoachDraft,
+  clearLastEmail,
   loadCachedSessionSnapshot,
   saveCachedSessionSnapshot,
   saveLastEmail,
@@ -32,6 +33,7 @@ import {
   type AccountSubView,
 } from './components/AccountScreens';
 import { BrandMark } from './components/BrandMark';
+import { DeleteAccountPage } from './components/DeleteAccountPage';
 
 type TopStage = 'auth' | 'paywall' | 'app';
 
@@ -100,6 +102,12 @@ function resolveInitialView(
 }
 
 export default function App() {
+  return window.location.pathname.replace(/\/$/, '') === '/delete-account'
+    ? <DeleteAccountPage />
+    : <RizzVoiceApp />;
+}
+
+function RizzVoiceApp() {
   const initial = resolveInitialView(null);
 
   const [stage, setStage] = useState<TopStage>(initial.stage);
@@ -230,9 +238,8 @@ export default function App() {
     setCoachView('home');
   };
 
-  const handleSignOut = async () => {
+  const resetAccountView = () => {
     const prevUserId = user?.id;
-    await apiClient.signOut();
     clearCachedSessionSnapshot();
     if (prevUserId) clearCoachDraft(prevUserId);
     setUser(null);
@@ -243,6 +250,16 @@ export default function App() {
     setActiveTab('talk');
     setAuthStep('welcome');
     setStage('auth');
+  };
+
+  const handleSignOut = async () => {
+    await apiClient.signOut();
+    resetAccountView();
+  };
+
+  const handleAccountDeleted = () => {
+    clearLastEmail();
+    resetAccountView();
   };
 
   const handleUsageUpdated = (usage: DailyUsageState) => {
@@ -308,7 +325,7 @@ export default function App() {
                   Spoken audio is processed by AI strictly to deliver real-time voice coaching and transcription, and is not stored longer than needed to generate your reply.
                 </p>
                 <p>
-                  Transcript saving is optional and controlled inside Privacy &amp; data. You may export or permanently delete your account and saved data at any time.
+                  Transcript saving is optional. Export your data in Privacy &amp; data or <a href="/delete-account" className="underline">delete your account and app data</a>.
                 </p>
               </>
             ) : (
@@ -533,6 +550,7 @@ export default function App() {
               onUserUpdated={(u) => setUser(u)}
               onSessionsCleared={() => setSessions([])}
               onSignOut={() => void handleSignOut()}
+              onAccountDeleted={handleAccountDeleted}
               onOpenPaywall={() => setStage('paywall')}
             />
           )}

@@ -595,6 +595,19 @@ export function createApiRouter(options: HandlerOptions): Router {
     res.json({ ok: true, deletedCount: count });
   });
 
+  router.get('/account/notes', requireAuth, async (req: AuthedRequest, res) => {
+    res.json(await store!.getNotes(req.authUser!.id));
+  });
+
+  router.put('/account/notes', requireAuth, async (req: AuthedRequest, res) => {
+    const note = req.body?.note;
+    if (typeof note !== 'string' || note.length > 4000) {
+      res.status(400).json({ error: 'Enter a note of at most 4,000 characters.', code: 'INVALID_NOTE' });
+      return;
+    }
+    res.json(await store!.saveNotes(req.authUser!.id, note.trim()));
+  });
+
   router.get('/account/export', requireAuth, async (req: AuthedRequest, res) => {
     res.json(await store!.exportData(req.authUser!));
   });
@@ -628,6 +641,10 @@ export function createApiRouter(options: HandlerOptions): Router {
     }
 
     const reportId = await store!.addReport(req.authUser!.id, category, excerpt, details);
+    if (!reportId) {
+      res.status(429).json({ error: 'You’ve reached today’s reporting limit.', code: 'REPORT_QUOTA_EXHAUSTED' });
+      return;
+    }
     res.status(201).json({ ok: true, reportId });
   });
 

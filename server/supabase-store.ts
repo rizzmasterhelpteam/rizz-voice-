@@ -1,5 +1,5 @@
 import { createClient, type SupabaseClient, type User } from '@supabase/supabase-js';
-import type { SavedSession, UserPreferences, UserProfile } from '../src/types.js';
+import type { SavedSession, UserNotes, UserPreferences, UserProfile } from '../src/types.js';
 import { getUtcDateKey, INTENSITY_TO_LEGACY, normalizeIntensity } from '../src/lib/policy.js';
 
 export const TESTER_DAILY_LIMIT = 30;
@@ -79,9 +79,11 @@ export interface VoiceStore {
   listSessions(userId: string): Promise<SavedSession[]>;
   saveSession(session: SavedSession, clientRef: string | null): Promise<SavedSession>;
   deleteSessions(userId: string, id?: string): Promise<number>;
+  getNotes(userId: string): Promise<UserNotes>;
+  saveNotes(userId: string, note: string): Promise<UserNotes>;
   exportData(user: UserProfile): Promise<Record<string, unknown>>;
   deleteAccount(user: UserProfile, password: string): Promise<boolean>;
-  addReport(userId: string, category: string, excerpt: string, details: string): Promise<string>;
+  addReport(userId: string, category: string, excerpt: string, details: string): Promise<string | null>;
 }
 
 export function createSupabaseStore(env: NodeJS.ProcessEnv = process.env): VoiceStore | undefined {
@@ -104,7 +106,7 @@ class SupabaseVoiceStore implements VoiceStore {
     if (error && error.status !== 400 && error.status !== 401 && error.status !== 403) {
       throw new Error('Supabase Auth is unavailable', { cause: error });
     }
-    if (error || !user?.email_confirmed_at) return null;
+    if (error || !user?.email_confirmed_at || user.is_anonymous) return null;
 
     // Only extract the session ID after Supabase has verified the complete token.
     const claims = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString()) as { session_id?: string };
@@ -209,6 +211,26 @@ class SupabaseVoiceStore implements VoiceStore {
     return count ?? 0;
   }
 
+  async getNotes(userId: string): Promise<UserNotes> {
+    const { data, error } = await this.db.from('voice_user_notes').select('note,updated_at').eq('user_id', userId).maybeSingle();
+    if (error) throw error;
+    return { note: data?.note ?? '', updatedAt: data?.updated_at ?? null };
+  }
+
+  async saveNotes(userId: string, note: string): Promise<UserNotes> {
+    if (!note) {
+      const { error } = await this.db.from('voice_user_notes').delete().eq('user_id', userId);
+      if (error) throw error;
+      return { note: '', updatedAt: null };
+    }
+
+    const { data, error } = await this.db.from('voice_user_notes').upsert({
+      user_id: userId, note, updated_at: new Date().toISOString(),
+    }, { onConflict: 'user_id' }).select('note,updated_at').single();
+    if (error) throw error;
+    return { note: data.note, updatedAt: data.updated_at };
+  }
+
   async exportData(user: UserProfile): Promise<Record<string, unknown>> {
     const collect = async (table: string) => {
       const rows: unknown[] = [];
@@ -220,28 +242,34 @@ class SupabaseVoiceStore implements VoiceStore {
         if (data.length < 500) return rows;
       }
     };
-    const [sessions, reports, usage] = await Promise.all([collect('voice_sessions'), collect('voice_reports'), collect('voice_usage')]);
-    return { profile: user, sessions: (sessions as SessionRow[]).map(sessionFromRow), reports, usage };
+    const [sessions, reports, usage, notes] = await Promise.all([
+      collect('voice_sessions'), collect('voice_reports'), collect('voice_usage'), this.getNotes(user.id),
+    ]);
+    return { profile: user, sessions: (sessions as SessionRow[]).map(sessionFromRow), reports, usage, notes };
   }
 
   async deleteAccount(user: UserProfile, password: string): Promise<boolean> {
     const verifier = createClient(this.url, this.secret, { auth: { persistSession: false, autoRefreshToken: false } });
     const login = await verifier.auth.signInWithPassword({ email: user.email, password });
-    if (login.error || login.data.user?.id !== user.id) return false;
+    if (login.error) {
+      if (login.error.code === 'invalid_credentials' || login.error.code === 'email_not_confirmed') return false;
+      throw login.error;
+    }
+    if (login.data.user?.id !== user.id) return false;
     const deleted = await this.db.auth.admin.deleteUser(user.id);
     if (deleted.error) throw deleted.error;
     return true;
   }
 
-  async addReport(userId: string, category: string, excerpt: string, details: string): Promise<string> {
+  async addReport(userId: string, category: string, excerpt: string, details: string): Promise<string | null> {
     const reasons: Record<string, string> = {
       'Harmful advice': 'Harmful advice', 'Sexual content': 'Sexual content', 'Inaccurate advice': 'Inaccurate advice',
     };
-    const result = await this.db.from('voice_reports').insert({
-      user_id: userId, reason: Object.hasOwn(reasons, category) ? reasons[category] : 'Something else',
-      app_category: category, content: excerpt, note: details.slice(0, 500),
-    }).select('id').single();
+    const result = await this.db.rpc('voice_submit_report', {
+      p_user: userId, p_reason: Object.hasOwn(reasons, category) ? reasons[category] : 'Something else',
+      p_category: category, p_content: excerpt, p_note: details.slice(0, 500),
+    });
     if (result.error) throw result.error;
-    return result.data.id as string;
+    return typeof result.data === 'string' ? result.data : null;
   }
 }

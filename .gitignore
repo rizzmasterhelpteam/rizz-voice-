@@ -9,3 +9,4 @@ coverage/
 
 .vercel/
 data/rizz-voice-store.json
+supabase/.temp/

@@ -1,3 +1,4 @@
+import { PrivateNotes } from './PrivateNotes';
 import { canUseAi } from '../lib/policy';
 import React, { useEffect, useState } from 'react';
 import {
@@ -333,6 +334,7 @@ interface AccountScreensProps {
   onUserUpdated: (user: UserProfile) => void;
   onSessionsCleared: () => void;
   onSignOut: () => void;
+  onAccountDeleted: () => void;
   onOpenPaywall: () => void;
 }
 
@@ -344,6 +346,7 @@ export const AccountScreens: React.FC<AccountScreensProps> = ({
   onUserUpdated,
   onSessionsCleared,
   onSignOut,
+  onAccountDeleted,
   onOpenPaywall,
 }) => {
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -436,7 +439,7 @@ export const AccountScreens: React.FC<AccountScreensProps> = ({
     setBusy(true);
     try {
       await apiClient.deleteAccount(deletePassword, true);
-      onSignOut();
+      onAccountDeleted();
     } catch (err) {
       setErrorMessage(err instanceof ApiError ? err.message : 'Could not delete account.');
     } finally {
@@ -792,6 +795,7 @@ export const AccountScreens: React.FC<AccountScreensProps> = ({
       <div className="px-5 pt-3 pb-24 lg:pb-10 max-w-lg mx-auto w-full space-y-5">
         {renderSubHeader('Privacy & data')}
         <h1 className="text-3xl font-bold tracking-tight">Privacy &amp; data</h1>
+        <PrivateNotes key={user.id} />
 
         {statusMessage && (
           <div className="p-3.5 rounded-xl bg-[#1B2620] border border-emerald-500/30 text-sm text-emerald-200">

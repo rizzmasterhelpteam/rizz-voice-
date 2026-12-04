@@ -47,6 +47,7 @@ test('production API protects accounts, gates AI, and shares usage across text a
   let count = 0;
   let geminiConfigured = false;
   const sessions = new Map<string, SavedSession>();
+  const notes = new Map<string, string>();
   const store: VoiceStore = {
     health: async () => true,
     authenticate: async (token) => token === 'tester' ? user(tester) : token === 'other' ? user(other) : null,
@@ -58,8 +59,14 @@ test('production API protects accounts, gates AI, and shares usage across text a
     listSessions: async (id) => [...sessions.values()].filter((session) => session.userId === id),
     saveSession: async (session) => { sessions.set(session.id, session); return session; },
     deleteSessions: async (owner, id) => id && sessions.get(id)?.userId === owner && sessions.delete(id) ? 1 : 0,
-    exportData: async (profile) => ({ profile }),
-    deleteAccount: async () => true,
+    getNotes: async (id) => ({ note: notes.get(id) ?? '', updatedAt: null }),
+    saveNotes: async (id, note) => { notes.set(id, note); return { note, updatedAt: null }; },
+    exportData: async (profile) => ({ profile, notes: notes.get(profile.id) }),
+    deleteAccount: async (profile, password) => {
+      if (password !== 'known-fixture-password') return false;
+      notes.delete(profile.id);
+      return true;
+    },
     addReport: async () => 'test-report',
   };
   const app = createApiApp({
@@ -117,6 +124,17 @@ test('production API protects accounts, gates AI, and shares usage across text a
   assert.deepEqual((await call('/sessions', 'GET', 'other')).body.sessions, []);
   assert.equal((await call('/sessions/' + saved.body.session.id, 'DELETE', 'other')).status, 404);
   assert.equal((await call('/sessions/' + saved.body.session.id, 'DELETE', 'tester')).status, 200);
+
+  assert.equal((await call('/account/notes')).status, 401);
+  assert.equal((await call('/account/notes', 'PUT', 'tester', { note: 'x'.repeat(4001) })).status, 400);
+  const note = await call('/account/notes', 'PUT', 'tester', { userId: other, note: ' A private reminder ' });
+  assert.equal(note.body.note, 'A private reminder');
+  assert.equal((await call('/account/notes', 'GET', 'other')).body.note, '');
+  assert.equal((await call('/account/export', 'GET', 'tester')).body.notes, 'A private reminder');
+  assert.equal((await call('/account/delete', 'POST', 'tester', { confirmed: false, password: 'known-fixture-password' })).status, 400);
+  assert.equal((await call('/account/delete', 'POST', 'tester', { confirmed: true, password: 'wrong' })).status, 400);
+  assert.equal((await call('/account/delete', 'POST', 'tester', { confirmed: true, password: 'known-fixture-password' })).status, 200);
+  assert.equal(notes.has(tester), false);
 });
 
 test('Gemini requests select Flash-Lite and lock one Live session to the server policy', async (t) => {

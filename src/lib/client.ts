@@ -13,6 +13,7 @@ import type {
   PracticeScenarioId,
   SavedSession,
   SessionRecap,
+  UserNotes,
   UserPreferences,
   UserProfile,
 } from '../types';
@@ -377,6 +378,14 @@ export const apiClient = {
     return request('/api/sessions', { method: 'DELETE' });
   },
 
+  async getNotes(): Promise<UserNotes> {
+    return request('/api/account/notes');
+  },
+
+  async saveNotes(note: string): Promise<UserNotes> {
+    return request('/api/account/notes', { method: 'PUT', body: JSON.stringify({ note }) });
+  },
+
   async exportAccountData(): Promise<Record<string, unknown>> {
     return request('/api/account/export');
   },
@@ -386,7 +395,7 @@ export const apiClient = {
       method: 'POST',
       body: JSON.stringify({ password, confirmed }),
     });
-    await auth?.signOut({ scope: 'local' });
+    await auth?.signOut({ scope: 'local' }).catch(() => {});
     return res;
   },
 
