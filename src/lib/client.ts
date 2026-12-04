@@ -130,12 +130,11 @@ export const apiClient = {
     adultConfirmed: boolean;
     termsAccepted: boolean;
     intensity?: CoachIntensity;
-  }): Promise<{ user: UserProfile | null }> {
+  }): Promise<{ user: UserProfile }> {
     const result = await requireAuthClient().signUp({
       email: payload.email,
       password: payload.password,
       options: {
-        emailRedirectTo: authReturnUrl('/auth/confirm'),
         data: {
           display_name: payload.name.slice(0, 60), intensity: payload.intensity,
           adult_confirmed: payload.adultConfirmed, terms_accepted: payload.termsAccepted,
@@ -143,7 +142,8 @@ export const apiClient = {
       },
     });
     if (result.error) throw authError(result.error);
-    return result.data.session ? apiClient.getMe() : { user: null };
+    if (!result.data.session) throw new ApiError('Sign-up did not start a session. Contact support if this continues.', 503, 'SIGNUP_SESSION_UNAVAILABLE');
+    return apiClient.getMe();
   },
 
   async signIn(payload: { email: string; password: string }): Promise<{ user: UserProfile }> {
@@ -175,15 +175,8 @@ export const apiClient = {
     return request('/api/auth/me');
   },
 
-  async resendConfirmation(email: string): Promise<void> {
-    const result = await requireAuthClient().resend({
-      type: 'signup', email, options: { emailRedirectTo: authReturnUrl('/auth/confirm') },
-    });
-    if (result.error) throw authError(result.error);
-  },
-
   async forgotPassword(email: string): Promise<{ ok: boolean; message: string }> {
-    const result = await requireAuthClient().resetPasswordForEmail(email, { redirectTo: authReturnUrl('/auth/reset-password') });
+    const result = await requireAuthClient().resetPasswordForEmail(email, { redirectTo: authReturnUrl() });
     if (result.error) throw authError(result.error);
     return { ok: true, message: 'If the account exists, a password reset link has been sent.' };
   },

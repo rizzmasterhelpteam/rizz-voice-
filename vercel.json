@@ -14,7 +14,7 @@
       "destination": "/api/index?__voice_path=:path*"
     },
     {
-      "source": "/auth/:path*",
+      "source": "/auth/reset-password",
       "destination": "/index.html"
     },
     {
@@ -41,7 +41,7 @@
       ]
     },
     {
-      "source": "/auth/:path*",
+      "source": "/auth/reset-password",
       "headers": [
         {
           "key": "Cache-Control",

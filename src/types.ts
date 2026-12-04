@@ -123,6 +123,7 @@ export interface UserProfile {
   onboardingProfile?: OnboardingProfile;
   preferences: UserPreferences;
   subscription: SubscriptionState;
+  testerAccess?: boolean;
   testerAccessExpiresAt?: string | null;
   usage: DailyUsageState;
   createdAt: string;

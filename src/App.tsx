@@ -59,16 +59,6 @@ function resolveInitialView(
   }
 
   const u = cached.user;
-  if (!u.emailVerified) {
-    return {
-      stage: 'auth',
-      authStep: 'verify_email',
-      user: u,
-      sessions: cached.sessions,
-      activeTab: 'talk',
-      coachView: 'home',
-    };
-  }
   if (!u.onboardingCompleted) {
     return {
       stage: 'auth',
@@ -194,12 +184,6 @@ function RizzVoiceApp() {
 
     if (nextStep) {
       setAuthStep(nextStep);
-      setStage('auth');
-      return;
-    }
-
-    if (!authedUser.emailVerified) {
-      setAuthStep('verify_email');
       setStage('auth');
       return;
     }

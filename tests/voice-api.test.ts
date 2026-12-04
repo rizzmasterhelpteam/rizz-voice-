@@ -22,11 +22,13 @@ function user(id: string): UserProfile {
   };
 }
 
-test('temporary access requires the exact verified account and a future expiry', () => {
+test('tester access requires the exact account and supports an optional expiry', () => {
   const now = Date.parse('2026-12-04T00:00:00Z');
   const expires = '2026-12-05T00:00:00Z';
   const env = { AI_TESTER_USER_ID: tester, AI_TESTER_EXPIRES_AT: expires };
   assert.equal(testerExpiry(user(tester), env, now), Date.parse(expires));
+  assert.equal(testerExpiry(user(tester), { AI_TESTER_USER_ID: tester }, now), Infinity);
+  assert.equal(testerExpiry(user(other), { AI_TESTER_USER_ID: tester }, now), null);
   assert.equal(testerExpiry(user(other), env, now), null);
   assert.equal(testerExpiry({ ...user(tester), emailVerified: false }, env, now), null);
   assert.equal(testerExpiry(user(tester), env, Date.parse(expires)), null);

@@ -69,6 +69,7 @@ function sanitizeUserForCache(user: Partial<UserProfile>): UserProfile {
       saveTranscripts: prefs?.saveTranscripts !== false,
       microphoneConsentGranted: Boolean(prefs?.microphoneConsentGranted),
     },
+    testerAccess: user.testerAccess === true,
     testerAccessExpiresAt: user.testerAccessExpiresAt ?? null,
     subscription: {
       status: sub?.status ?? 'none',

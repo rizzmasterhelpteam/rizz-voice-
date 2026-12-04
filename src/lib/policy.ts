@@ -19,8 +19,9 @@ export const ANDROID_APP_ID = 'com.rizzmaster.voice';
 export const DAILY_PAID_TURN_LIMIT = 0; // 0 = unlimited for subscribed users
 export const FREE_TURN_LIMIT = 0;
 export const MAX_TALK_SESSION_SECONDS = 300; // 5 minutes max per talk session
-export function canUseAi(user: Pick<UserProfile, 'subscription' | 'testerAccessExpiresAt'>): boolean {
-  return user.subscription.entitled || Date.parse(user.testerAccessExpiresAt ?? '') > Date.now();
+export function canUseAi(user: Pick<UserProfile, 'subscription' | 'testerAccess' | 'testerAccessExpiresAt'>): boolean {
+  return user.subscription.entitled || (user.testerAccess === true &&
+    (!user.testerAccessExpiresAt || Date.parse(user.testerAccessExpiresAt) > Date.now()));
 }
 
 export function formatSessionTimer(secondsRemaining: number): string {

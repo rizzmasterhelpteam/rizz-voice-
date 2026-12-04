@@ -6,9 +6,12 @@ export const TESTER_DAILY_LIMIT = 30;
 export const isUuid = (value: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
 
 export function testerExpiry(user: Pick<UserProfile, 'id' | 'emailVerified'>, env: NodeJS.ProcessEnv = process.env, now = Date.now()): number | null {
-  const expiry = Date.parse(env.AI_TESTER_EXPIRES_AT ?? '');
   const tester = env.AI_TESTER_USER_ID?.trim() ?? '';
-  return user.emailVerified && isUuid(tester) && tester.toLowerCase() === user.id && expiry > now ? expiry : null;
+  if (!user.emailVerified || !isUuid(tester) || tester.toLowerCase() !== user.id) return null;
+  const config = env.AI_TESTER_EXPIRES_AT?.trim();
+  if (!config) return Infinity;
+  const expiry = Date.parse(config);
+  return expiry > now ? expiry : null;
 }
 
 export function testerUsage(count: number, enabled: boolean) {
@@ -155,7 +158,8 @@ class SupabaseVoiceStore implements VoiceStore {
         saveTranscripts: row.save_transcripts, microphoneConsentGranted: row.voice_consent,
       },
       subscription: { ...noSubscription },
-      testerAccessExpiresAt: expiry === null ? null : new Date(expiry).toISOString(),
+      testerAccess: expiry !== null,
+      testerAccessExpiresAt: expiry !== null && Number.isFinite(expiry) ? new Date(expiry).toISOString() : null,
       usage: testerUsage(count, expiry !== null),
     };
   }

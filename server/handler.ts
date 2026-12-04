@@ -118,7 +118,7 @@ export function createApiRouter(options: HandlerOptions): Router {
     }
     const user = await store.authenticate(bearer);
     if (!user) {
-      res.status(401).json({ error: 'Sign in with a verified account.', code: 'AUTH_INVALID' });
+      res.status(401).json({ error: 'Sign in to continue.', code: 'AUTH_INVALID' });
       return;
     }
     req.authUser = user;
@@ -216,6 +216,7 @@ export function createApiRouter(options: HandlerOptions): Router {
     const user = req.authUser!;
     res.json({
       entitled: user.subscription.entitled, subscription: user.subscription,
+      testerAccess: user.testerAccess,
       testerAccessExpiresAt: user.testerAccessExpiresAt, usage: user.usage,
     });
   });

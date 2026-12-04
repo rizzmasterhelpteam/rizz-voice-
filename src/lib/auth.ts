@@ -7,24 +7,23 @@ export const auth = url && key
   ? createClient(url, key, { auth: { detectSessionInUrl: false, flowType: 'implicit' } }).auth
   : null;
 
-export function authReturnUrl(path: '/auth/confirm' | '/auth/reset-password'): string {
+export function authReturnUrl(): string {
   const native = typeof window !== 'undefined' && window.location.origin === 'https://localhost';
   const origin = native ? import.meta.env.VITE_PUBLIC_APP_URL || 'https://rizzvoice.vercel.app' : window.location.origin;
-  return new URL(path, origin).href;
+  return new URL('/auth/reset-password', origin).href;
 }
 
-export type AuthLinkResult = 'confirmation' | 'recovery' | 'invalid' | null;
+export type AuthLinkResult = 'recovery' | 'invalid' | null;
 let authLink: Promise<AuthLinkResult> | undefined;
 
 export function consumeAuthLink(): Promise<AuthLinkResult> {
   if (authLink) return authLink;
   const path = window.location.pathname;
-  if (!['/auth/confirm', '/auth/reset-password'].includes(path)) return Promise.resolve(null);
+  if (path !== '/auth/reset-password') return Promise.resolve(null);
   authLink = (async () => {
     const url = new URL(window.location.href);
     const fragment = new URLSearchParams(url.hash.slice(1));
-    const recovery = path === '/auth/reset-password';
-    const type = recovery ? 'recovery' : 'signup';
+    const type = 'recovery';
     const hash = url.searchParams.get('token_hash');
     const access = fragment.get('access_token');
     const refresh = fragment.get('refresh_token');
@@ -40,7 +39,7 @@ export function consumeAuthLink(): Promise<AuthLinkResult> {
       } else {
         return 'invalid';
       }
-      return recovery ? 'recovery' : 'confirmation';
+      return 'recovery';
     } catch {
       return 'invalid';
     }

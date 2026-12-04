@@ -11,7 +11,7 @@ async function start() {
   if (process.env.NODE_ENV === 'production') {
     const dist = path.resolve('dist');
     app.use(express.static(dist));
-    app.get(['/auth/:flow', '/delete-account'], (_req, res) => res.sendFile(path.join(dist, 'index.html')));
+    app.get(['/auth/reset-password', '/delete-account'], (_req, res) => res.sendFile(path.join(dist, 'index.html')));
   } else {
     const vite = await createViteServer({ server: { middlewareMode: true }, appType: 'spa' });
     app.use(vite.middlewares);

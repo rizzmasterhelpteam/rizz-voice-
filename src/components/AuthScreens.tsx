@@ -11,7 +11,6 @@ import {
   Mail,
   MessageCircle,
   Mic,
-  RefreshCw,
   Shield,
   Sparkles,
   Target,
@@ -42,7 +41,6 @@ export type AuthStep =
   | 'signin'
   | 'signup'
   | 'forgot'
-  | 'verify_email'
   | 'update_password'
   | 'goal'
   | 'friction'
@@ -145,8 +143,7 @@ export const AuthScreens: React.FC<AuthScreensProps> = ({
         intensity: selectedIntensity,
       });
       saveLastEmail(email.trim());
-      if (res.user) onAuthenticated(res.user);
-      else onStepChange('verify_email');
+      onAuthenticated(res.user);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Could not create account.');
     } finally {
@@ -167,23 +164,6 @@ export const AuthScreens: React.FC<AuthScreensProps> = ({
       setInfoMessage(res.message);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Unable to send reset link.');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleVerifyEmail = async () => {
-    clearFeedback();
-    setLoading(true);
-    try {
-      if (!password) {
-        onStepChange('signin');
-        return;
-      }
-      const res = await apiClient.signIn({ email: email.trim(), password });
-      onAuthenticated(res.user);
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Could not confirm email verification.');
     } finally {
       setLoading(false);
     }
@@ -741,86 +721,6 @@ export const AuthScreens: React.FC<AuthScreensProps> = ({
               </button>
             </p>
           </form>
-        </main>
-      </div>
-    );
-  }
-
-  // 6. VERIFY EMAIL
-  if (step === 'verify_email') {
-    return (
-      <div className="min-h-screen bg-[#111113] text-[#F5F5F5] flex flex-col">
-        {renderBackHeader('signup')}
-        <main className="flex-1 flex items-center justify-center px-5 pb-10">
-          <div className="w-full max-w-md space-y-6">
-            <div className="rounded-2xl bg-[#1B1B1F] border border-[#2C2C33] p-5 flex items-center justify-center gap-4">
-              <Mail className="w-12 h-12 text-[#A1A1AA]" />
-              <CoachAvatar variant="portrait" expression="playful" className="h-[140px] max-w-[160px] mx-0" />
-            </div>
-
-            <div>
-              <h1 className="text-3xl font-bold tracking-tight">Check your inbox.</h1>
-              <p className="mt-2 text-[#A1A1AA]">
-                We sent a confirmation link to{' '}
-                <span className="text-[#F5F5F5] font-semibold">
-                  {currentUser?.email || email}
-                </span>
-                .
-              </p>
-            </div>
-
-            {error && (
-              <div role="alert" className="p-3.5 rounded-xl bg-[#3A1618] border border-[#E53935]/40 text-sm text-[#FFD2D0]">
-                {error}
-              </div>
-            )}
-            {infoMessage && (
-              <div className="p-3.5 rounded-xl bg-[#1B2620] border border-emerald-500/30 text-sm text-emerald-200">
-                {infoMessage}
-              </div>
-            )}
-
-            <div className="space-y-3">
-              <button
-                type="button"
-                disabled={loading}
-                onClick={handleVerifyEmail}
-                className="w-full min-h-[52px] rounded-xl bg-[#E53935] hover:bg-[#F04540] disabled:opacity-50 text-white font-semibold"
-              >
-                {loading ? 'Confirming...' : "I've verified my email"}
-              </button>
-              <button
-                type="button"
-                disabled={loading}
-                onClick={async () => {
-                  clearFeedback();
-                  setLoading(true);
-                  try {
-                    await apiClient.resendConfirmation(currentUser?.email || email.trim());
-                    setInfoMessage('A fresh confirmation link has been sent to your inbox.');
-                  } catch (err) {
-                    setError(err instanceof ApiError ? err.message : 'Could not resend confirmation.');
-                  } finally {
-                    setLoading(false);
-                  }
-                }}
-                className="w-full min-h-[48px] rounded-xl border border-[#34343D] hover:bg-[#1B1B1F] text-[#F5F5F5] font-medium inline-flex items-center justify-center gap-2"
-              >
-                <RefreshCw className="w-4 h-4" />
-                Resend email
-              </button>
-            </div>
-
-            <div className="text-center">
-              <button
-                type="button"
-                onClick={() => onStepChange('signup')}
-                className="text-sm underline text-[#A1A1AA] hover:text-[#F5F5F5]"
-              >
-                Change email
-              </button>
-            </div>
-          </div>
         </main>
       </div>
     );
