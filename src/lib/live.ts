@@ -1,3 +1,5 @@
+import type { Session, LiveServerMessage } from '@google/genai';
+import type { CustomPracticeScenarioInput } from '../types';
 import type {
   CoachIntensity,
   DailyUsageState,
@@ -541,7 +543,9 @@ export class TurnAudioRecorder {
  * and 24kHz PCM scheduled playback.
  */
 export class GeminiLiveClient {
-  private ws: WebSocket | null = null;
+  private session: Session | null = null;
+  private generation = 0;
+  private expiryTimer?: number;
   private micStream: MediaStream | null = null;
   private inputCtx: AudioContext | null = null;
   private processor: ScriptProcessorNode | null = null;
@@ -550,7 +554,6 @@ export class GeminiLiveClient {
   private callbacks: VoiceEngineCallbacks;
   private micCapturing = false;
   private isAudible = false;
-  private intentionallyClosed = false;
   private outputBuffer = '';
   private inputBuffer = '';
 
@@ -564,7 +567,7 @@ export class GeminiLiveClient {
           this.callbacks.onLifecycleChange('speaking');
         } else if (this.micCapturing) {
           this.callbacks.onLifecycleChange('listening');
-        } else if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+        } else if (this.session) {
           this.callbacks.onLifecycleChange('idle');
         }
       }
@@ -572,7 +575,7 @@ export class GeminiLiveClient {
   }
 
   public isConnected(): boolean {
-    return Boolean(this.ws && this.ws.readyState === WebSocket.OPEN);
+    return Boolean(this.session);
   }
 
   public isMicCapturing(): boolean {
@@ -589,10 +592,10 @@ export class GeminiLiveClient {
 
   public sendText(text: string): boolean {
     const trimmed = text.trim();
-    if (!trimmed || !this.ws || this.ws.readyState !== WebSocket.OPEN) return false;
+    if (!trimmed || !this.session) return false;
     try {
       this.player.stopPlayback();
-      this.ws.send(JSON.stringify({ type: 'text', text: trimmed }));
+      this.session.sendRealtimeInput({ text: trimmed });
       this.callbacks.onLifecycleChange('processing');
       return true;
     } catch {
@@ -604,130 +607,110 @@ export class GeminiLiveClient {
     intensity: CoachIntensity;
     mode: 'coaching' | 'practice';
     scenarioId?: PracticeScenarioId;
+    customScenario?: CustomPracticeScenarioInput;
   }): Promise<boolean> {
-    this.intentionallyClosed = false;
-    this.outputBuffer = '';
-    this.inputBuffer = '';
+    this.disconnect();
+    const generation = ++this.generation;
     this.player.revive();
     this.callbacks.onLifecycleChange('connecting');
 
+    let timeout: number | undefined;
+    let discardConnection = false;
     try {
-      const tokenPayload = await apiClient.mintLiveToken(params);
-      const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const url = `${proto}//${window.location.host}${tokenPayload.wsPath}?token=${encodeURIComponent(tokenPayload.token)}`;
-
-      await new Promise<void>((resolve, reject) => {
-        let settled = false;
-        const settleResolve = () => {
-          if (settled) return;
-          settled = true;
-          clearTimeout(timeout);
-          resolve();
-        };
-        const settleReject = (err: Error) => {
-          if (settled) return;
-          settled = true;
-          clearTimeout(timeout);
-          reject(err);
-        };
-
-        const ws = new WebSocket(url);
-        this.ws = ws;
-        const timeout = window.setTimeout(() => {
-          settleReject(new Error('Live voice connection timed out. Please try again.'));
-        }, 12000);
-
-        ws.onmessage = (event) => {
-          try {
-            const msg = JSON.parse(String(event.data)) as Record<string, unknown>;
-            if (msg.type === 'ready') {
-              this.callbacks.onLifecycleChange('idle');
-              settleResolve();
-            } else if (msg.type === 'audio' && typeof msg.data === 'string') {
-              this.player.queuePcm24kChunk(msg.data);
-            } else if (msg.type === 'input_transcript' && typeof msg.text === 'string') {
-              this.inputBuffer += msg.text;
-            } else if (msg.type === 'output_transcript' && typeof msg.text === 'string') {
-              if (this.inputBuffer.trim()) {
-                this.callbacks.onUserTranscript(this.inputBuffer.trim());
-                this.inputBuffer = '';
-              }
-              this.outputBuffer += msg.text;
-              this.callbacks.onCoachTranscript(this.outputBuffer, false);
-            } else if (msg.type === 'turn_complete') {
-              if (this.inputBuffer.trim()) {
-                this.callbacks.onUserTranscript(this.inputBuffer.trim());
-                this.inputBuffer = '';
-              }
-              if (this.outputBuffer.trim()) {
-                this.callbacks.onCoachTranscript(this.outputBuffer.trim(), true);
-                this.outputBuffer = '';
-              }
-              if (!this.isAudible) {
-                this.callbacks.onLifecycleChange(this.micCapturing ? 'listening' : 'idle');
-              }
-            } else if (msg.type === 'interrupted') {
-              this.player.stopPlayback();
-              this.outputBuffer = '';
-            } else if (msg.type === 'usage' && msg.usage) {
-              this.callbacks.onUsageUpdate?.(msg.usage as DailyUsageState);
-            } else if (msg.type === 'error' || msg.type === 'session_expired') {
-              const code = String(msg.code || 'LIVE_ERROR');
-              const message = String(msg.message || 'Live voice session interrupted.');
-              if (!settled) {
-                settleReject(new Error(message));
-              } else {
-                this.callbacks.onError(code, message);
-              }
-            }
-          } catch {
-            // Ignore malformed socket frames
-          }
-        };
-
-        ws.onerror = () => {
-          settleReject(new Error('Could not connect to live voice server.'));
-        };
-
-        ws.onclose = (ev) => {
-          this.stopMicCapture(false);
-          if (!settled) {
-            settleReject(new Error('Live voice session closed before connecting.'));
-            return;
-          }
-          if (this.intentionallyClosed) return;
-          if (ev.code === 4402) {
-            this.callbacks.onError('SUBSCRIPTION_REQUIRED', 'Subscription required for live voice.');
-          } else if (ev.code === 4408) {
-            this.callbacks.onError('SESSION_EXPIRED', 'Live voice session timed out. Tap to reconnect.');
-          } else if (ev.code !== 1000) {
-            this.callbacks.onError(
-              'PROVIDER_UNAVAILABLE',
-              'Live voice connection dropped. Tap to reconnect or switch to keyboard.'
-            );
-          } else {
-            this.callbacks.onLifecycleChange('idle');
-          }
-        };
+      const credential = await apiClient.mintLiveToken(params);
+      if (generation !== this.generation) return false;
+      this.callbacks.onUsageUpdate?.(credential.usage);
+      const { GoogleGenAI, Modality } = await import('@google/genai');
+      if (generation !== this.generation) return false;
+      const client = new GoogleGenAI({
+        apiKey: credential.token,
+        httpOptions: { apiVersion: 'v1beta' },
       });
-
+      const connection = client.live.connect({
+        model: credential.model,
+        config: { responseModalities: [Modality.AUDIO] },
+        callbacks: {
+          onmessage: (message) => {
+            if (generation === this.generation) this.receive(message);
+          },
+          onclose: () => {
+            if (generation === this.generation && this.session) {
+              this.disconnect();
+              this.callbacks.onError('PROVIDER_UNAVAILABLE', 'Live voice disconnected. Tap to reconnect or switch to keyboard.');
+            }
+          },
+          onerror: () => {
+            if (generation === this.generation && this.session) {
+              this.disconnect();
+              this.callbacks.onError('PROVIDER_UNAVAILABLE', 'Live voice was interrupted. Tap to reconnect.');
+            }
+          },
+        },
+      }).then((session) => {
+        if (discardConnection || generation !== this.generation) session.close();
+        return session;
+      });
+      const session = await Promise.race([connection, new Promise<never>((_resolve, reject) => {
+        timeout = window.setTimeout(() => reject(new Error('Live voice connection timed out.')), 12_000);
+      })]);
+      if (generation !== this.generation) return false;
+      this.session = session;
+      this.expiryTimer = window.setTimeout(() => {
+        if (generation !== this.generation) return;
+        this.disconnect();
+        this.callbacks.onError('SESSION_EXPIRED', 'This live voice session ended. Tap to start another.');
+      }, Math.max(0, Date.parse(credential.expiresAt) - Date.now()));
+      this.callbacks.onLifecycleChange('idle');
       return true;
-    } catch (err) {
-      if (err instanceof ApiError) {
-        this.callbacks.onError(err.code, err.message);
-      } else {
-        this.callbacks.onError(
-          'PROVIDER_UNAVAILABLE',
-          err instanceof Error ? err.message : 'Unable to connect to live voice.'
-        );
-      }
+    } catch (error) {
+      discardConnection = true;
+      if (generation !== this.generation) return false;
       this.disconnect();
+      if (error instanceof ApiError) {
+        this.callbacks.onError(error.code, error.message);
+      } else {
+        this.callbacks.onError('PROVIDER_UNAVAILABLE', 'Unable to connect to live voice. Try again or switch to keyboard.');
+      }
       return false;
+    } finally {
+      window.clearTimeout(timeout);
     }
   }
 
+  private receive(message: LiveServerMessage): void {
+    const content = message.serverContent;
+    if (!content) return;
+    if (content.interrupted) {
+      this.player.stopPlayback();
+      this.outputBuffer = '';
+    }
+    this.inputBuffer += content.inputTranscription?.text ?? '';
+    if (content.outputTranscription?.text && !content.interrupted) {
+      this.flushUserTranscript();
+      this.outputBuffer += content.outputTranscription.text;
+      this.callbacks.onCoachTranscript(this.outputBuffer, false);
+    }
+    for (const part of content.interrupted ? [] : content.modelTurn?.parts ?? []) {
+      if (part.inlineData?.data && part.inlineData.mimeType?.startsWith('audio/pcm')) {
+        this.player.queuePcm24kChunk(part.inlineData.data);
+      }
+    }
+    if (content.turnComplete) {
+      this.flushUserTranscript();
+      if (this.outputBuffer.trim()) this.callbacks.onCoachTranscript(this.outputBuffer.trim(), true);
+      this.outputBuffer = '';
+      if (!this.isAudible) this.callbacks.onLifecycleChange(this.micCapturing ? 'listening' : 'idle');
+    }
+  }
+
+  private flushUserTranscript(): void {
+    const text = this.inputBuffer.trim();
+    if (text) this.callbacks.onUserTranscript(text);
+    this.inputBuffer = '';
+  }
+
   public async startMicCapture(): Promise<boolean> {
-    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return false;
+    if (!this.session) return false;
     if (this.micCapturing) return true;
     if (!navigator.mediaDevices?.getUserMedia) {
       this.callbacks.onError(
@@ -737,6 +720,7 @@ export class GeminiLiveClient {
       return false;
     }
 
+    const generation = this.generation;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: {
@@ -745,12 +729,17 @@ export class GeminiLiveClient {
           autoGainControl: true,
         },
       });
+      if (generation !== this.generation || !this.session) {
+        for (const track of stream.getTracks()) track.stop();
+        return false;
+      }
       this.micStream = stream;
       this.inputCtx = createAudioContext(16000);
       if (this.inputCtx.state === 'suspended') {
         await this.inputCtx.resume().catch(() => {});
       }
 
+      if (generation !== this.generation || !this.inputCtx) return false;
       const src = this.inputCtx.createMediaStreamSource(stream);
       const processor = this.inputCtx.createScriptProcessor(4096, 1, 1);
       // Route through zero-gain node to destination so Chrome/Android keeps onaudioprocess firing without echo
@@ -763,12 +752,12 @@ export class GeminiLiveClient {
       const actualSampleRate = this.inputCtx.sampleRate || 16000;
 
       processor.onaudioprocess = (ev) => {
-        if (!this.micCapturing || !this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+        if (!this.micCapturing || !this.session) return;
         try {
           const rawChannel = ev.inputBuffer.getChannelData(0);
           const pcm16k = downsampleTo16k(rawChannel, actualSampleRate);
           const base64 = floatToInt16Base64(pcm16k);
-          this.ws.send(JSON.stringify({ type: 'audio', audio: base64 }));
+          this.session.sendRealtimeInput({ audio: { data: base64, mimeType: 'audio/pcm;rate=16000' } });
           if (!this.isAudible) {
             this.callbacks.onAudioLevelChange(0, computeMicWaveBars(rawChannel));
           }
@@ -800,9 +789,9 @@ export class GeminiLiveClient {
     this.micCapturing = false;
     this.callbacks.onMicCaptureChange(false);
 
-    if (wasCapturing && commitTurn && this.ws && this.ws.readyState === WebSocket.OPEN) {
+    if (wasCapturing && commitTurn && this.session) {
       try {
-        this.ws.send(JSON.stringify({ type: 'audio_end' }));
+        this.session.sendRealtimeInput({ audioStreamEnd: true });
         if (!this.isAudible) {
           this.callbacks.onLifecycleChange('processing');
         }
@@ -844,16 +833,15 @@ export class GeminiLiveClient {
   }
 
   public disconnect(): void {
-    this.intentionallyClosed = true;
+    this.generation++;
+    window.clearTimeout(this.expiryTimer);
+    this.expiryTimer = undefined;
+    const session = this.session;
+    this.session = null;
     this.stopMicCapture(false);
     this.player.dispose();
-    if (this.ws) {
-      try {
-        this.ws.close(1000, 'CLIENT_ENDED');
-      } catch {
-        // ignore
-      }
-      this.ws = null;
-    }
+    this.outputBuffer = '';
+    this.inputBuffer = '';
+    session?.close();
   }
 }

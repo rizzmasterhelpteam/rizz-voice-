@@ -51,6 +51,7 @@ export type AuthStep =
 
 interface AuthScreensProps {
   step: AuthStep;
+  authNotice?: string | null;
   onStepChange: (step: AuthStep) => void;
   currentUser: UserProfile | null;
   onAuthenticated: (user: UserProfile, nextStep?: AuthStep) => void;
@@ -60,6 +61,7 @@ interface AuthScreensProps {
 
 export const AuthScreens: React.FC<AuthScreensProps> = ({
   step,
+  authNotice,
   onStepChange,
   currentUser,
   onAuthenticated,
@@ -82,7 +84,7 @@ export const AuthScreens: React.FC<AuthScreensProps> = ({
     currentUser?.intensity ?? 'straight_talk'
   );
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(authNotice ?? null);
   const [infoMessage, setInfoMessage] = useState<string | null>(null);
 
   const firstName =
@@ -143,7 +145,8 @@ export const AuthScreens: React.FC<AuthScreensProps> = ({
         intensity: selectedIntensity,
       });
       saveLastEmail(email.trim());
-      onAuthenticated(res.user, res.verificationRequired ? 'verify_email' : 'goal');
+      if (res.user) onAuthenticated(res.user);
+      else onStepChange('verify_email');
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Could not create account.');
     } finally {
@@ -173,8 +176,12 @@ export const AuthScreens: React.FC<AuthScreensProps> = ({
     clearFeedback();
     setLoading(true);
     try {
-      const res = await apiClient.verifyEmail();
-      onAuthenticated(res.user, 'goal');
+      if (!password) {
+        onStepChange('signin');
+        return;
+      }
+      const res = await apiClient.signIn({ email: email.trim(), password });
+      onAuthenticated(res.user);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Could not confirm email verification.');
     } finally {
@@ -784,7 +791,19 @@ export const AuthScreens: React.FC<AuthScreensProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => setInfoMessage('A fresh confirmation link has been sent to your inbox.')}
+                disabled={loading}
+                onClick={async () => {
+                  clearFeedback();
+                  setLoading(true);
+                  try {
+                    await apiClient.resendConfirmation(currentUser?.email || email.trim());
+                    setInfoMessage('A fresh confirmation link has been sent to your inbox.');
+                  } catch (err) {
+                    setError(err instanceof ApiError ? err.message : 'Could not resend confirmation.');
+                  } finally {
+                    setLoading(false);
+                  }
+                }}
                 className="w-full min-h-[48px] rounded-xl border border-[#34343D] hover:bg-[#1B1B1F] text-[#F5F5F5] font-medium inline-flex items-center justify-center gap-2"
               >
                 <RefreshCw className="w-4 h-4" />

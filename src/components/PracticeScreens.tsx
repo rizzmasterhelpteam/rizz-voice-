@@ -1,3 +1,4 @@
+import { canUseAi } from '../lib/policy';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
@@ -40,6 +41,7 @@ import { CoachAvatar } from './CoachAvatar';
 
 interface PracticeScreensProps {
   user: UserProfile;
+  onUserUpdated: (user: UserProfile) => void;
   onUsageUpdated: (usage: DailyUsageState) => void;
   onSessionSaved: (session: SavedSession) => void;
   onRequireSubscription: () => void;
@@ -56,6 +58,7 @@ const SCENARIO_ICON: Record<PracticeScenarioId, React.ReactNode> = {
 
 export const PracticeScreens: React.FC<PracticeScreensProps> = ({
   user,
+  onUserUpdated,
   onUsageUpdated,
   onSessionSaved,
   onRequireSubscription,
@@ -127,7 +130,7 @@ export const PracticeScreens: React.FC<PracticeScreensProps> = ({
     scenario: PracticeScenario,
     customInput: CustomPracticeScenarioInput | null = null
   ) => {
-    if (!user.subscription.entitled) {
+    if (!canUseAi(user)) {
       onRequireSubscription();
       return;
     }
@@ -193,7 +196,7 @@ export const PracticeScreens: React.FC<PracticeScreensProps> = ({
     audioMimeType?: string;
   }) => {
     if (!activeScenario || busy) return;
-    if (!user.subscription.entitled) {
+    if (!canUseAi(user)) {
       onRequireSubscription();
       return;
     }
@@ -317,6 +320,17 @@ export const PracticeScreens: React.FC<PracticeScreensProps> = ({
   const handleStartPracticeVoice = async () => {
     if (busy || isRecording) return;
     setError(null);
+    if (!user.preferences.microphoneConsentGranted) {
+      const allow = window.confirm('Allow microphone use? Your practice audio is sent to Gemini to transcribe your reply.');
+      if (!allow) return;
+      try {
+        const updated = await apiClient.updateProfile({ preferences: { microphoneConsentGranted: true } });
+        onUserUpdated(updated.user);
+      } catch {
+        setError('Could not save microphone permission. Try again or type your reply.');
+        return;
+      }
+    }
     playerRef.current?.stopPlayback();
     try {
       const rec = new TurnAudioRecorder();
@@ -360,7 +374,7 @@ export const PracticeScreens: React.FC<PracticeScreensProps> = ({
 
   const handleGetCoachFeedback = async () => {
     if (!activeScenario || busy) return;
-    if (!user.subscription.entitled) {
+    if (!canUseAi(user)) {
       onRequireSubscription();
       return;
     }
@@ -597,7 +611,7 @@ export const PracticeScreens: React.FC<PracticeScreensProps> = ({
           <button
             type="button"
             onClick={() => {
-              if (!user.subscription.entitled) {
+              if (!canUseAi(user)) {
                 onRequireSubscription();
                 return;
               }

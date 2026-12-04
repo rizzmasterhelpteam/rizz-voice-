@@ -1,3 +1,4 @@
+import { canUseAi } from '../lib/policy';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
@@ -266,7 +267,7 @@ export const CoachScreens: React.FC<CoachScreensProps> = ({
   };
 
   const handleOpenTalk = () => {
-    if (!user.subscription.entitled) {
+    if (!canUseAi(user)) {
       onRequireSubscription();
       return;
     }
@@ -312,7 +313,7 @@ export const CoachScreens: React.FC<CoachScreensProps> = ({
   };
 
   const handleConnectLiveSession = async (): Promise<boolean> => {
-    if (!user.subscription.entitled) {
+    if (!canUseAi(user)) {
       onRequireSubscription();
       return false;
     }
@@ -401,7 +402,7 @@ export const CoachScreens: React.FC<CoachScreensProps> = ({
   };
 
   const handleStartRecording = async () => {
-    if (!user.subscription.entitled) {
+    if (!canUseAi(user)) {
       onRequireSubscription();
       return;
     }
@@ -463,7 +464,7 @@ export const CoachScreens: React.FC<CoachScreensProps> = ({
     audioBase64?: string;
     audioMimeType?: string;
   }) => {
-    if (!user.subscription.entitled) {
+    if (!canUseAi(user)) {
       onRequireSubscription();
       return;
     }

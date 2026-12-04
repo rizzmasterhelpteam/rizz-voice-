@@ -1,3 +1,4 @@
+import { auth, authReturnUrl } from './auth';
 import type {
   BillingCatalogResponse,
   BillingPlanId,
@@ -30,31 +31,34 @@ export class ApiError extends Error {
   }
 }
 
-// Keep auth bearer token strictly in JS memory (never persisted to localStorage/sessionStorage)
-let memoryAuthToken: string | null = null;
-
-export function setAuthToken(token: string | null): void {
-  memoryAuthToken = token;
+function requireAuthClient() {
+  if (!auth) throw new ApiError('Account services are unavailable.', 503, 'AUTH_UNAVAILABLE');
+  return auth;
 }
 
-export function getAuthToken(): string | null {
-  return memoryAuthToken;
+function authError(error: { status?: number; code?: string; message: string }): ApiError {
+  return new ApiError(error.message, error.status ?? 400, error.code ?? 'AUTH_FAILED');
+}
+
+function apiUrl(path: string): string {
+  // Vite and Vercel serve the web API on the same origin. Capacitor serves its bundle locally.
+  const isNative = Boolean((window as Window & { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.());
+  const base = isNative ? import.meta.env.VITE_API_BASE_URL : undefined;
+  return base ? new URL(path, base).href : path;
 }
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
-    'X-Requested-With': 'RizzVoice',
     ...(init.headers as Record<string, string> | undefined),
   };
 
-  if (memoryAuthToken) {
-    headers.Authorization = `Bearer ${memoryAuthToken}`;
-  }
+  const token = (await auth?.getSession())?.data.session?.access_token;
+  if (token) headers.Authorization = 'Bearer ' + token;
 
   let res: Response;
   try {
-    res = await fetch(path, { ...init, credentials: 'include', headers });
+    res = await fetch(apiUrl(path), { ...init, credentials: 'omit', headers });
   } catch {
     throw new ApiError(
       'Unable to reach Rizz Voice servers. Check your connection and try again.',
@@ -125,59 +129,70 @@ export const apiClient = {
     adultConfirmed: boolean;
     termsAccepted: boolean;
     intensity?: CoachIntensity;
-  }): Promise<{ token: string; user: UserProfile; verificationRequired: boolean }> {
-    const res = await request<{ token: string; user: UserProfile; verificationRequired: boolean }>(
-      '/api/auth/signup',
-      { method: 'POST', body: JSON.stringify(payload) }
-    );
-    setAuthToken(res.token);
-    return res;
+  }): Promise<{ user: UserProfile | null }> {
+    const result = await requireAuthClient().signUp({
+      email: payload.email,
+      password: payload.password,
+      options: {
+        emailRedirectTo: authReturnUrl('/auth/confirm'),
+        data: {
+          display_name: payload.name.slice(0, 60), intensity: payload.intensity,
+          adult_confirmed: payload.adultConfirmed, terms_accepted: payload.termsAccepted,
+        },
+      },
+    });
+    if (result.error) throw authError(result.error);
+    return result.data.session ? apiClient.getMe() : { user: null };
   },
 
-  async signIn(payload: {
-    email: string;
-    password: string;
-  }): Promise<{ token: string; user: UserProfile }> {
-    const res = await request<{ token: string; user: UserProfile }>('/api/auth/signin', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    });
-    setAuthToken(res.token);
-    return res;
+  async signIn(payload: { email: string; password: string }): Promise<{ user: UserProfile }> {
+    const result = await requireAuthClient().signInWithPassword(payload);
+    if (result.error) throw authError(result.error);
+    return apiClient.getMe();
   },
 
   async signOut(): Promise<void> {
-    try {
-      await request('/api/auth/signout', { method: 'POST' });
-    } finally {
-      setAuthToken(null);
-    }
+    const result = await requireAuthClient().signOut({ scope: 'local' });
+    if (result.error) throw authError(result.error);
   },
 
   async getSession(): Promise<{ authenticated: boolean; user: UserProfile | null }> {
-    return request('/api/auth/session');
+    if (!auth || !(await auth.getSession()).data.session) return { authenticated: false, user: null };
+    try {
+      const { user } = await apiClient.getMe();
+      return { authenticated: true, user };
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        await auth.signOut({ scope: 'local' });
+        return { authenticated: false, user: null };
+      }
+      throw error;
+    }
   },
 
   async getMe(): Promise<{ user: UserProfile }> {
     return request('/api/auth/me');
   },
 
-  async verifyEmail(): Promise<{ ok: boolean; user: UserProfile }> {
-    return request('/api/auth/verify-email', { method: 'POST' });
+  async resendConfirmation(email: string): Promise<void> {
+    const result = await requireAuthClient().resend({
+      type: 'signup', email, options: { emailRedirectTo: authReturnUrl('/auth/confirm') },
+    });
+    if (result.error) throw authError(result.error);
   },
 
   async forgotPassword(email: string): Promise<{ ok: boolean; message: string }> {
-    return request('/api/auth/forgot-password', {
-      method: 'POST',
-      body: JSON.stringify({ email }),
-    });
+    const result = await requireAuthClient().resetPasswordForEmail(email, { redirectTo: authReturnUrl('/auth/reset-password') });
+    if (result.error) throw authError(result.error);
+    return { ok: true, message: 'If the account exists, a password reset link has been sent.' };
   },
 
   async updatePassword(newPassword: string): Promise<{ ok: boolean }> {
-    return request('/api/auth/update-password', {
-      method: 'POST',
-      body: JSON.stringify({ newPassword }),
-    });
+    const client = requireAuthClient();
+    const result = await client.updateUser({ password: newPassword });
+    if (result.error) throw authError(result.error);
+    await client.signOut();
+    return { ok: true };
   },
 
   // Billing
@@ -237,6 +252,7 @@ export const apiClient = {
     intensity?: CoachIntensity;
     mode?: 'coaching' | 'practice';
     scenarioId?: PracticeScenarioId;
+    customScenario?: CustomPracticeScenarioInput;
   }): Promise<LiveTokenPayload> {
     return request('/api/live/token', {
       method: 'POST',
@@ -370,7 +386,7 @@ export const apiClient = {
       method: 'POST',
       body: JSON.stringify({ password, confirmed }),
     });
-    setAuthToken(null);
+    await auth?.signOut({ scope: 'local' });
     return res;
   },
 

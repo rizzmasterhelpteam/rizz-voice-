@@ -123,6 +123,7 @@ export interface UserProfile {
   onboardingProfile?: OnboardingProfile;
   preferences: UserPreferences;
   subscription: SubscriptionState;
+  testerAccessExpiresAt?: string | null;
   usage: DailyUsageState;
   createdAt: string;
 }
@@ -180,7 +181,7 @@ export interface PracticeScenario {
 export interface LiveTokenPayload {
   token: string;
   expiresAt: string;
-  wsPath: string;
+  model: string;
   intensity: CoachIntensity;
   mode: 'coaching' | 'practice';
   scenarioId?: PracticeScenarioId;

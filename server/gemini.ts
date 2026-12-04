@@ -1,4 +1,4 @@
-import { GoogleGenAI, Modality, ThinkingLevel, Type, type LiveServerMessage } from '@google/genai';
+import { GoogleGenAI, Modality, Type, type LiveServerMessage } from '@google/genai';
 import type {
   CoachExpression,
   CoachIntensity,
@@ -40,61 +40,70 @@ function parseModelJson<T>(raw: string | undefined): Partial<T> {
   }
 }
 
-const PRIMARY_TEXT_MODEL = 'gemini-4-hydrogen';
-const FALLBACK_TEXT_MODEL = 'gemini-3.1-flash-lite';
+export const TEXT_MODEL = 'gemini-3.1-flash-lite';
+export const LIVE_MODEL = 'gemini-3.8-live';
 
-async function generateStructuredContent(
+function generateStructuredContent(
   ai: GoogleGenAI,
   contents: string,
-  config: {
-    systemInstruction: string;
-    responseSchema: Record<string, unknown>;
-  }
+  config: { systemInstruction: string; responseSchema: Record<string, unknown> },
 ) {
-  const attempts: Array<{ model: string; withThinking: boolean; delayMs: number }> = [
-    { model: PRIMARY_TEXT_MODEL, withThinking: true, delayMs: 0 },
-    { model: FALLBACK_TEXT_MODEL, withThinking: false, delayMs: 0 },
-    { model: FALLBACK_TEXT_MODEL, withThinking: false, delayMs: 500 },
-  ];
+  return ai.models.generateContent({
+    model: TEXT_MODEL,
+    contents,
+    config: {
+      abortSignal: AbortSignal.timeout(12_000),
+      systemInstruction: config.systemInstruction,
+      responseMimeType: 'application/json',
+      responseSchema: config.responseSchema,
+    },
+  });
+}
 
-  let lastError: unknown;
-  for (const attempt of attempts) {
-    if (attempt.delayMs > 0) {
-      await new Promise((r) => setTimeout(r, attempt.delayMs));
-    }
-    try {
-      return await ai.models.generateContent({
-        model: attempt.model,
-        contents,
+export function hasGeminiKey(): boolean {
+  const key = process.env.GEMINI_API_KEY?.trim();
+  return Boolean(key && key !== 'MY_GEMINI_API_KEY');
+}
+
+export async function mintLiveCredential(params: {
+  intensity: CoachIntensity;
+  mode: 'coaching' | 'practice';
+  scenarioId?: PracticeScenarioId;
+  customScenario?: CustomPracticeScenarioInput;
+  userContext: { name: string; onboardingProfile?: OnboardingProfile };
+  expiresAt: Date;
+}): Promise<{ token: string; model: string }> {
+  const systemInstruction = getCoachSystemInstruction(params.intensity, params.mode, params.scenarioId, {
+    ...params.userContext,
+    customScenario: params.customScenario,
+  });
+  const token = await getGeminiLiveClient().authTokens.create({
+    config: {
+      uses: 1,
+      expireTime: params.expiresAt.toISOString(),
+      newSessionExpireTime: new Date(Math.min(Date.now() + 60_000, params.expiresAt.getTime() - 1000)).toISOString(),
+      liveConnectConstraints: {
+        model: LIVE_MODEL,
         config: {
-          abortSignal: AbortSignal.timeout(12_000),
-          systemInstruction: config.systemInstruction,
-          ...(attempt.withThinking ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } } : {}),
-          responseMimeType: 'application/json',
-          responseSchema: config.responseSchema,
+          systemInstruction,
+          responseModalities: [Modality.AUDIO],
+          speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Fenrir' } } },
+          inputAudioTranscription: {},
+          outputAudioTranscription: {},
         },
-      });
-    } catch (err) {
-      lastError = err;
-      const msg = err instanceof Error ? err.message : String(err);
-      // Do not retry auth/key errors
-      if (/API_KEY|API key|PERMISSION_DENIED|UNAUTHENTICATED/i.test(msg)) {
-        throw err;
-      }
-      console.warn(
-        `[Rizz Voice] ${attempt.model} transient error, trying next fallback:`,
-        msg.slice(0, 180)
-      );
-    }
-  }
-  throw lastError;
+      },
+      httpOptions: { timeout: 12_000 },
+    },
+  });
+  if (!token.name) throw new Error('Gemini did not return a Live credential.');
+  return { token: token.name, model: LIVE_MODEL };
 }
 
 let cachedClient: GoogleGenAI | null = null;
 let cachedLiveClient: GoogleGenAI | null = null;
 
 export function getGeminiClient(): GoogleGenAI {
-  const apiKey = process.env.GEMINI_API_KEY;
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
     throw new Error('GEMINI_API_KEY is not configured on the server.');
   }
@@ -115,7 +124,7 @@ export function getGeminiClient(): GoogleGenAI {
  * Live API (gemini-3.8-live BidiGenerateContent WebSocket) requires apiVersion: 'v1beta'.
  */
 export function getGeminiLiveClient(): GoogleGenAI {
-  const apiKey = process.env.GEMINI_API_KEY;
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
     throw new Error('GEMINI_API_KEY is not configured on the server.');
   }
@@ -541,7 +550,7 @@ export async function synthesizeCoachSpeech(
 
       void ai.live
         .connect({
-          model: 'gemini-3.8-live',
+          model: LIVE_MODEL,
           config: {
             responseModalities: [Modality.AUDIO],
             speechConfig: {

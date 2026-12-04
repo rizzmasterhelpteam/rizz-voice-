@@ -13,6 +13,8 @@ import type {
   UserProfile,
 } from './types';
 import { apiClient, ApiError } from './lib/client';
+import { consumeAuthLink } from './lib/auth';
+import { canUseAi } from './lib/policy';
 import {
   clearCachedSessionSnapshot,
   clearCoachDraft,
@@ -34,8 +36,7 @@ import { BrandMark } from './components/BrandMark';
 type TopStage = 'auth' | 'paywall' | 'app';
 
 function resolveInitialView(
-  cached: ReturnType<typeof loadCachedSessionSnapshot>,
-  hasAutostart: boolean
+  cached: ReturnType<typeof loadCachedSessionSnapshot>
 ): {
   stage: TopStage;
   authStep: AuthStep;
@@ -44,7 +45,7 @@ function resolveInitialView(
   activeTab: AppTab;
   coachView: CoachViewMode;
 } {
-  if (hasAutostart || !cached) {
+  if (!cached) {
     return {
       stage: 'auth',
       authStep: 'welcome',
@@ -76,7 +77,7 @@ function resolveInitialView(
       coachView: 'home',
     };
   }
-  if (!u.subscription.entitled) {
+  if (!canUseAi(u)) {
     const allowedUnpaidTab = cached.activeTab === 'sessions' || cached.activeTab === 'you';
     return {
       stage: allowedUnpaidTab ? 'app' : 'paywall',
@@ -99,19 +100,10 @@ function resolveInitialView(
 }
 
 export default function App() {
-  const initialRef = React.useRef<ReturnType<typeof resolveInitialView> | null>(null);
-  if (!initialRef.current) {
-    const params =
-      typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
-    const hasAutostart = Boolean(params?.get('autostart'));
-    initialRef.current = resolveInitialView(
-      hasAutostart ? null : loadCachedSessionSnapshot(),
-      hasAutostart
-    );
-  }
-  const initial = initialRef.current;
+  const initial = resolveInitialView(null);
 
   const [stage, setStage] = useState<TopStage>(initial.stage);
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
   const [authStep, setAuthStep] = useState<AuthStep>(initial.authStep);
   const [user, setUser] = useState<UserProfile | null>(initial.user);
   const [sessions, setSessions] = useState<SavedSession[]>(initial.sessions);
@@ -147,102 +139,45 @@ export default function App() {
     });
   }, [user, sessions, activeTab, coachView]);
 
-  // Boot session restoration (verifies HttpOnly cookie via /api/auth/me) or preview autostart
   useEffect(() => {
     let cancelled = false;
-    const params = new URLSearchParams(window.location.search);
-    const mode = params.get('autostart');
-
-    if (mode === '1') {
-      void apiClient
-        .signIn({ email: 'alex@example.com', password: 'RizzVoice2026!' })
-        .then((res) => {
-          if (cancelled) return;
-          setUser(res.user);
-          void loadUserSessions();
-          setStage(res.user.subscription.entitled ? 'app' : 'paywall');
-          setActiveTab('talk');
-        })
-        .catch(() => {})
-        .finally(() => {
-          if (!cancelled) setRestoringSession(false);
-        });
-      return () => {
-        cancelled = true;
-      };
-    }
-
-    if (mode === 'paywall') {
-      void apiClient
-        .signIn({ email: 'sam@example.com', password: 'RizzVoice2026!' })
-        .then((res) => {
-          if (cancelled) return;
-          setUser(res.user);
-          void loadUserSessions();
-          setStage('paywall');
-        })
-        .catch(() => {})
-        .finally(() => {
-          if (!cancelled) setRestoringSession(false);
-        });
-      return () => {
-        cancelled = true;
-      };
-    }
-
-    void apiClient
-      .getSession()
-      .then((res) => {
+    void (async () => {
+      try {
+        const link = await consumeAuthLink();
         if (cancelled) return;
-        if (!res.authenticated || !res.user) {
-          clearCachedSessionSnapshot();
-          setUser(null);
-          setSessions([]);
-          setSelectedSession(null);
-          setCoachView('home');
-          setActiveTab('talk');
-          setAuthStep('welcome');
-          setStage('auth');
+        if (link === 'recovery' || link === 'invalid') {
+          setAuthStep(link === 'recovery' ? 'update_password' : 'signin');
+          if (link === 'invalid') setAuthNotice('This link is invalid or expired. Request a new email and try again.');
           return;
         }
-        const freshUser = res.user;
-        setUser(freshUser);
-        void loadUserSessions();
-
-        if (!freshUser.emailVerified) {
-          setAuthStep('verify_email');
-          setStage('auth');
-        } else if (!freshUser.onboardingCompleted) {
-          setAuthStep('goal');
-          setStage('auth');
-        } else if (!freshUser.subscription.entitled) {
-          setStage((prev) =>
-            prev === 'app' && (activeTab === 'sessions' || activeTab === 'you') ? 'app' : 'paywall'
-          );
-        } else {
-          setStage('app');
-        }
-      })
-      .catch((err: unknown) => {
+        const result = await apiClient.getSession();
         if (cancelled) return;
-        if (err instanceof ApiError && err.status === 401) {
+        if (!result.user) {
           clearCachedSessionSnapshot();
-          setUser(null);
-          setSessions([]);
-          setSelectedSession(null);
-          setCoachView('home');
-          setActiveTab('talk');
-          setAuthStep('welcome');
-          setStage('auth');
+          return;
         }
-      })
-      .finally(() => {
+        const cached = loadCachedSessionSnapshot();
+        const sameUser = cached?.user.id === result.user.id ? cached : null;
+        const view = resolveInitialView({
+          user: result.user,
+          sessions: sameUser?.sessions ?? [],
+          activeTab: sameUser?.activeTab ?? 'talk',
+          coachView: 'home',
+          updatedAt: Date.now(),
+        });
+        setUser(result.user);
+        setStage(view.stage);
+        setAuthStep(view.authStep);
+        setSessions(view.sessions);
+        setActiveTab(view.activeTab);
+        void loadUserSessions();
+      } catch {
+        if (!cancelled) setAuthNotice('Account services are temporarily unavailable.');
+      } finally {
         if (!cancelled) setRestoringSession(false);
-      });
-
-    return () => {
-      cancelled = true;
-    };
+      }
+    })();
+    return () => { cancelled = true; };
   }, []);
 
   const handleAuthenticated = (authedUser: UserProfile, nextStep?: AuthStep) => {
@@ -267,7 +202,7 @@ export default function App() {
       return;
     }
 
-    if (authedUser.subscription.entitled) {
+    if (canUseAi(authedUser)) {
       setStage('app');
       setActiveTab('talk');
       setCoachView('home');
@@ -278,7 +213,7 @@ export default function App() {
 
   const handleIntensityDone = (updatedUser: UserProfile) => {
     setUser(updatedUser);
-    if (updatedUser.subscription.entitled) {
+    if (canUseAi(updatedUser)) {
       setStage('app');
       setActiveTab('talk');
       setCoachView('home');
@@ -328,7 +263,7 @@ export default function App() {
 
   const handleTabSelect = (tab: AppTab) => {
     // Coaching & Practice require an active paid entitlement; Sessions & You remain accessible always
-    if ((tab === 'talk' || tab === 'practice') && user && !user.subscription.entitled) {
+    if ((tab === 'talk' || tab === 'practice') && user && !canUseAi(user)) {
       setStage('paywall');
       return;
     }
@@ -417,6 +352,7 @@ export default function App() {
     return (
       <AuthScreens
         step={authStep}
+        authNotice={authNotice}
         onStepChange={setAuthStep}
         currentUser={user}
         onAuthenticated={handleAuthenticated}
@@ -503,16 +439,16 @@ export default function App() {
         {/* Subscription & Allowance Summary */}
         <div className="p-4 rounded-2xl bg-[#1B1B1F] border border-[#2C2C33] space-y-2 text-xs">
           <p className="font-semibold text-[#F5F5F5]">
-            {user.subscription.entitled
+            {canUseAi(user)
               ? user.subscription.productTitle || 'Active Subscription'
               : 'Subscription required'}
           </p>
           <p className="text-[#A1A1AA]">
-            {user.subscription.entitled
+            {canUseAi(user)
               ? 'Unlimited sessions · 5 min max per talk'
               : 'Subscribe to unlock AI voice coaching.'}
           </p>
-          {!user.subscription.entitled && (
+          {!canUseAi(user) && (
             <button
               type="button"
               onClick={() => setStage('paywall')}
@@ -536,7 +472,7 @@ export default function App() {
         )}
 
         <main className="flex-1">
-          {activeTab === 'talk' && user.subscription.entitled && (
+          {activeTab === 'talk' && canUseAi(user) && (
             <CoachScreens
               user={user}
               recentSessions={sessions}
@@ -559,9 +495,10 @@ export default function App() {
             />
           )}
 
-          {activeTab === 'practice' && user.subscription.entitled && (
+          {activeTab === 'practice' && canUseAi(user) && (
             <PracticeScreens
               user={user}
+              onUserUpdated={setUser}
               onUsageUpdated={handleUsageUpdated}
               onSessionSaved={handleSessionSaved}
               onRequireSubscription={() => setStage('paywall')}

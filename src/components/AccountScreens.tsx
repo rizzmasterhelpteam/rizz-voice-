@@ -1,3 +1,4 @@
+import { canUseAi } from '../lib/policy';
 import React, { useEffect, useState } from 'react';
 import {
   ArrowLeft,
@@ -206,10 +207,10 @@ export const SessionsScreen: React.FC<SessionsViewProps> = ({
 
         <button
           type="button"
-          onClick={user.subscription.entitled ? onStartCoaching : onOpenPaywall}
+          onClick={canUseAi(user) ? onStartCoaching : onOpenPaywall}
           className="w-full min-h-[52px] rounded-xl bg-[#E53935] hover:bg-[#F04540] text-white font-semibold"
         >
-          {user.subscription.entitled ? 'Start a new talk' : 'Subscribe to start talking'}
+          {canUseAi(user) ? 'Start a new talk' : 'Subscribe to start talking'}
         </button>
       </div>
     );
@@ -234,11 +235,11 @@ export const SessionsScreen: React.FC<SessionsViewProps> = ({
         </div>
         <button
           type="button"
-          onClick={user.subscription.entitled ? onStartCoaching : onOpenPaywall}
+          onClick={canUseAi(user) ? onStartCoaching : onOpenPaywall}
           className="w-full min-h-[52px] rounded-xl bg-[#E53935] hover:bg-[#F04540] text-white font-semibold inline-flex items-center justify-center gap-2"
         >
           <MessageSquare className="w-4 h-4" />
-          {user.subscription.entitled ? 'Talk to Coach' : 'View subscription plans'}
+          {canUseAi(user) ? 'Talk to Coach' : 'View subscription plans'}
         </button>
       </div>
     );
@@ -253,7 +254,7 @@ export const SessionsScreen: React.FC<SessionsViewProps> = ({
             Short recap of what happened and the conclusion from each session.
           </p>
         </div>
-        {!user.subscription.entitled && (
+        {!canUseAi(user) && (
           <button
             type="button"
             onClick={onOpenPaywall}

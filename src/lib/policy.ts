@@ -1,3 +1,4 @@
+import type { UserProfile } from '../types';
 import type {
   CoachExpression,
   CoachIntensity,
@@ -18,7 +19,9 @@ export const ANDROID_APP_ID = 'com.rizzmaster.voice';
 export const DAILY_PAID_TURN_LIMIT = 0; // 0 = unlimited for subscribed users
 export const FREE_TURN_LIMIT = 0;
 export const MAX_TALK_SESSION_SECONDS = 300; // 5 minutes max per talk session
-export const LIVE_TOKEN_TTL_SECONDS = 300;
+export function canUseAi(user: Pick<UserProfile, 'subscription' | 'testerAccessExpiresAt'>): boolean {
+  return user.subscription.entitled || Date.parse(user.testerAccessExpiresAt ?? '') > Date.now();
+}
 
 export function formatSessionTimer(secondsRemaining: number): string {
   const safe = Math.max(0, Math.floor(secondsRemaining));
